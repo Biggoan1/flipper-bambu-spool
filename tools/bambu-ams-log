@@ -1,0 +1,17 @@
+#!/usr/bin/env python3
+"""bambu-ams-log: run from cron; records every distinct RFID tag the AMS has ever seen (first seen, last seen, latest remain%) in
+~/.local/share/bambu/tags.json so loose Bambu refills get catalogued just by passing through the AMS.  jd 2026-12-05"""
+import json, os, subprocess, time
+P = os.path.expanduser("~/.local/share/bambu/tags.json")
+db = json.load(open(P)) if os.path.exists(P) else {}
+try: rep = json.loads(subprocess.run([os.path.expanduser("~/.local/bin/bambu-ams"), "--json"], capture_output=True, text=True, timeout=60).stdout)
+except Exception: raise SystemExit  # printer off/asleep: nothing to do
+now = time.strftime("%Y-%m-%d %H:%M")
+for ams in rep.get("ams", {}).get("ams", []):
+    for t in ams.get("tray", []):
+        uid = t.get("tag_uid", "0"*16)
+        if not t.get("tray_type") or uid.strip("0") == "": continue
+        e = db.setdefault(uid, {"first_seen": now})
+        e.update({"last_seen": now, "slot": int(t["id"]) + 1, "type": t.get("tray_type"), "sub_brand": t.get("tray_sub_brands"),
+                  "idx": t.get("tray_info_idx"), "color": "#" + t.get("tray_color", "")[:6], "remain": t.get("remain"), "weight_g": t.get("tray_weight")})
+json.dump(db, open(P, "w"), indent=1)

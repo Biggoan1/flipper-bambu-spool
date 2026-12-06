@@ -1,0 +1,12 @@
+App(
+    appid="bambu_spool",
+    name="Bambu Spool Scan",
+    apptype=FlipperAppType.EXTERNAL,
+    entry_point="bambu_spool_app",
+    stack_size=4 * 1024,
+    fap_category="NFC",
+    fap_version="0.1",
+    fap_icon="bambu_spool.png",
+    fap_description="Rapid-scan Bambu Lab spool RFID tags: derives the keys, decodes type/colour/weight, logs CSV",
+    fap_author="jd / FAFO Lab",
+)

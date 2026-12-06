@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+"""bambu-inventory [spools.csv ...]: merge Flipper scan CSVs (+ the AMS tag log) into ~/.local/share/bambu/spools.json, keyed by tag UID,
+and regenerate the 'Bambu refills (RFID)' table in /srv/brain/wiki/filament.md between the AUTO markers.  jd 2026-12-06"""
+import csv, json, os, sys, glob, re, time
+H = os.path.expanduser("~/.local/share/bambu"); DB = f"{H}/spools.json"; WIKI = "/srv/brain/wiki/filament.md"
+NAMES = {  # Bambu swatch hex -> (line, colour, code); extend as new ones show up
+ "000000":("PLA Basic","Black","10101"),"FFFFFF":("PLA Basic","Jade White","10100"),"8E9089":("PLA Basic","Gray","10103"),"5E43B7":("PLA Basic","Purple","10700"),
+ "0056B8":("PLA Basic","Cobalt Blue","10604"),"FEC600":("PLA Basic","Sunflower Yellow","10402"),"F4EE2A":("PLA Basic","Yellow","10400"),"3F8E43":("PLA Basic","Mistletoe Green","10502"),
+ "00AE42":("PLA Basic","Bambu Green","10501"),"482960":("PLA Basic","Indigo Purple","10701"),"C12E1F":("PLA Basic","Red","10200"),"9D2235":("PLA Basic","Maroon Red","10205"),
+ "FF6A13":("PLA Basic","Orange","10300"),"E4BD68":("PLA Basic","Gold","10401"),"0A2989":("PLA Basic","Blue","10601"),"164B35":("PLA Basic","Dark Green","10500"),
+ "002E8F":("PLA Basic","Dark Blue","10600"),"9B9EA0":("PLA Basic","Silver","10102"),"5B6579":("PLA Basic","Blue Gray","10602"),"7C4B00":("PLA Basic","Brown","10800"),
+ "F55A74":("PLA Basic","Pink","10203"),"D3B7A7":("PLA Basic","Beige","10201"),"F75403":("PETG HF","Orange","33300"),"042F56":("PLA Matte","Dark Blue","11602"),
+ "BE3C27":("PLA Basic","Scarlet Red","10202"),"6B0A1D":("PLA Basic","Dark Red","10204"),"E6D6B4":("PLA Basic","Ivory","10104"),"B8A6D6":("PLA Basic","Lilac Purple","10702"),
+ "4D4B4A":("PLA Basic","Nardo Gray","10105"),"7BA23F":("PLA Basic","Grass Green","10503"),
+ "61B0FF":("PETG Translucent","Blue","32601"),"0086D6":("PLA Basic","Cyan","10603"),"EC008C":("PLA Basic","Magenta","10301"),"BC0900":("PETG HF","Red","33200"),"424379":("PLA Galaxy","Nebulae","13504"),}
+db = json.load(open(DB)) if os.path.exists(DB) else {}
+now = time.strftime("%Y-%m-%d")
+files = sys.argv[1:] or sorted(glob.glob(f"{H}/csv/*.csv"))
+for f in files:
+    for r in csv.DictReader(open(f, newline="").read().lstrip().splitlines()):
+        uid = r["uid"].upper(); e = db.setdefault(uid, {"first_seen": r["time"][:10]})
+        e.update({"source": "flipper", "type": r["type"], "detail": r["detail"], "color": r["color"].upper(), "weight_g": int(r["weight_g"] or 0),
+                  "length_m": int(r["length_m"] or 0), "variant": r["variant"], "material": r["material"], "produced": r["produced"], "last_scan": r["time"]})
+ams = f"{H}/tags.json"
+if os.path.exists(ams):
+    for tag, t in json.load(open(ams)).items():
+        uid = tag[:8].upper(); e = db.setdefault(uid, {"first_seen": t.get("first_seen", now)[:10], "source": "ams"})
+        e.update({"detail": e.get("detail") or t.get("sub_brand") or "", "type": e.get("type") or t.get("type"), "color": (e.get("color") or t.get("color", "")).upper(),
+                  "remain": t.get("remain"), "ams_last": t.get("last_seen"), "idx": t.get("idx")})
+json.dump(db, open(DB, "w"), indent=1)
+rows = []
+for uid, e in sorted(db.items(), key=lambda kv: (kv[1].get("detail", ""), kv[1].get("color", ""))):
+    hx = e.get("color", "").lstrip("#")[:6]; line, name, code = NAMES.get(hx, (e.get("detail", ""), "?", ""))
+    rem = e.get("remain"); rem = "" if rem in (None, -1) else f"{rem} %"
+    rows.append(f"| {e.get('detail') or line} | {name} | {code} | #{hx} | {uid} | {e.get('weight_g','') or ''} | {e.get('produced','') or ''} | {rem} | {e.get('source','')} |")
+table = ("| Line | Colour | Code | Hex (tag) | Tag UID | Nominal g | Produced | AMS remain | Via |\n|---|---|---|---|---|---|---|---|---|\n" + "\n".join(rows) +
+         f"\n\n*{len(db)} tags known. Regenerated {now} by `bambu-inventory` from Flipper CSVs in `~jd/.local/share/bambu/csv/` + the AMS log. Unknown colour name = add the hex to NAMES in the script.*")
+w = open(WIKI).read()
+if "<!-- RFID-AUTO-START -->" not in w:
+    w = w.replace("## Bambu refills on reusable spools", "## Bambu refills on reusable spools (RFID-identified: Flipper `bambu_spool` app + AMS)\n<!-- RFID-AUTO-START -->\n<!-- RFID-AUTO-END -->\n\n### (old hand-written rows, superseded by the table above)\n#### Bambu refills on reusable spools", 1)
+w = re.sub(r"<!-- RFID-AUTO-START -->.*?<!-- RFID-AUTO-END -->", "<!-- RFID-AUTO-START -->\n" + table + "\n<!-- RFID-AUTO-END -->", w, flags=re.S)
+open(WIKI, "w").write(w); print(f"{len(db)} tags -> {WIKI}")

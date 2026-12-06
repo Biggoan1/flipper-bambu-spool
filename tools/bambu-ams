@@ -1,0 +1,39 @@
+#!/usr/bin/env python3
+"""bambu-ams: print what is loaded in the P1S AMS (and printer state) over LAN MQTT.
+Needs ~/.config/bambu/env: BAMBU_HOST, BAMBU_SERIAL, BAMBU_ACCESS_CODE.  --json dumps the raw report.  jd 2026-12-05"""
+import os, sys, json, ssl, time
+import paho.mqtt.client as mqtt
+env = {}
+for line in open(os.path.expanduser("~/.config/bambu/env")):
+    if "=" in line and not line.startswith("#"):
+        k, v = line.strip().split("=", 1); env[k] = v
+host, serial, code = env.get("BAMBU_HOST"), env.get("BAMBU_SERIAL"), env.get("BAMBU_ACCESS_CODE")
+if not (serial and code): sys.exit("fill BAMBU_SERIAL and BAMBU_ACCESS_CODE in ~/.config/bambu/env")
+want_json = "--json" in sys.argv
+got = {}
+def on_connect(c, u, f, rc, props=None):
+    if rc != 0: sys.exit(f"MQTT connect refused rc={rc} (wrong access code? Developer/LAN mode off?)")
+    c.subscribe(f"device/{serial}/report")
+    c.publish(f"device/{serial}/request", json.dumps({"pushing": {"sequence_id": "1", "command": "pushall"}, "user_id": "jd"}))
+def on_message(c, u, m):
+    d = json.loads(m.payload).get("print", {})
+    if "ams" in d: got.update(d)
+cl = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="jumpbox-bambu-ams", protocol=mqtt.MQTTv311)
+cl.username_pw_set("bblp", code); cl.tls_set(cert_reqs=ssl.CERT_NONE); cl.tls_insecure_set(True)
+cl.on_connect, cl.on_message = on_connect, on_message
+cl.connect(host, 8883, 30); cl.loop_start()
+for _ in range(100):
+    if got: break
+    time.sleep(0.2)
+cl.loop_stop(); cl.disconnect()
+if not got: sys.exit("connected but no AMS report within 20 s")
+if want_json: print(json.dumps(got, indent=1)); sys.exit()
+print(f"state {got.get('gcode_state')}  {got.get('subtask_name','')}  {got.get('mc_percent','')}%  nozzle {got.get('nozzle_temper')}°C bed {got.get('bed_temper')}°C")
+for ams in got["ams"].get("ams", []):
+    print(f"AMS {ams.get('id')}  humidity {ams.get('humidity')}  temp {ams.get('temp')}")
+    for t in ams.get("tray", []):
+        if not t.get("tray_type"): print(f"  slot {t.get('id')}: empty"); continue
+        col = t.get("tray_color", "")[:6]
+        print(f"  slot {t.get('id')}: {t.get('tray_type'):<8} {t.get('tray_sub_brands') or t.get('tray_id_name') or '':<22} #{col}  remain {t.get('remain')}%  tag {t.get('tag_uid','')}")
+vt = got["ams"].get("tray", None) or got.get("vt_tray")
+if vt and vt.get("tray_type"): print(f"external: {vt.get('tray_type')} {vt.get('tray_sub_brands','')} #{vt.get('tray_color','')[:6]}")

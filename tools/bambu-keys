@@ -1,0 +1,15 @@
+#!/usr/bin/env python3
+"""bambu-keys <UID hex, 4 bytes>: the 16 MIFARE Classic sector keys (A) for a Bambu Lab spool tag, as Flipper user-dictionary lines.
+Derivation = HKDF-SHA256(ikm = UID, salt = master, info = "RFID-A\\0") per Bambu-Research-Group/RFID-Tag-Guide.  jd 2026-12-05"""
+import sys, hmac, hashlib
+MASTER = bytes.fromhex("9a759cf2c4f7caff222cb9769b41bc96")
+def hkdf(ikm, salt, info, n):
+
+    prk = hmac.new(salt, ikm, hashlib.sha256).digest(); out = b""; t = b""; i = 1
+    while len(out) < n:
+        t = hmac.new(prk, t + info + bytes([i]), hashlib.sha256).digest(); out += t; i += 1
+    return out[:n]
+uid = bytes.fromhex(sys.argv[1].replace(":", "").replace(" ", ""))
+if len(uid) != 4: sys.exit("UID must be 4 bytes (8 hex chars), e.g. 1D2E3F40")
+keys = hkdf(uid, MASTER, b"RFID-A\0", 6 * 16)   # ikm = UID, salt = master, info = context (matches deriveKeys.py)
+for i in range(16): print(keys[i*6:(i+1)*6].hex().upper())

@@ -1,0 +1,4 @@
+.vscode/
+*.elf
+app/dist/
+*.csv

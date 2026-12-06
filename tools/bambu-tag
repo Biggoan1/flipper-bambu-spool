@@ -1,0 +1,23 @@
+#!/usr/bin/env python3
+"""bambu-tag <dump.nfc|dump.bin>: decode a Bambu Lab spool RFID dump (Flipper .nfc 'Block N:' format or raw 1024-byte .bin).  jd 2026-12-05"""
+import sys, re, struct
+p = sys.argv[1]; data = open(p, "rb").read()
+if not (len(data) == 1024 and b"Block" not in data[:64]):
+    blocks = {}
+    for m in re.finditer(rb"Block (\d+): ([0-9A-Fa-f?]{2}(?: [0-9A-Fa-f?]{2}){15})", data):
+        blocks[int(m.group(1))] = bytes(int(x, 16) if x != b"??" else 0 for x in m.group(2).split())
+    if len(blocks) < 17: sys.exit(f"only {len(blocks)} blocks decoded — tag not fully read (keys missing?)")
+    data = b"".join(blocks.get(i, b"\0"*16) for i in range(64))
+B = lambda n: data[n*16:(n+1)*16]
+s = lambda b: b.split(b"\0")[0].decode("ascii", "replace").strip()
+b1, b5, b6, b8, b14, b16 = B(1), B(5), B(6), B(8), B(14), B(16)
+rgba = b5[0:4]
+print(f"UID            {B(0)[:4].hex().upper()}")
+print(f"variant / mat  {s(b1[0:8])} / {s(b1[8:16])}")
+print(f"type           {s(B(2))}  ({s(B(4))})")
+print(f"colour         #{rgba[:3].hex().upper()}  alpha {rgba[3]}")
+print(f"spool weight   {struct.unpack('<H', b5[4:6])[0]} g   diameter {struct.unpack('<f', b5[8:12])[0]:.2f} mm")
+print(f"drying         {struct.unpack('<H', b6[0:2])[0]} °C / {struct.unpack('<H', b6[2:4])[0]} h   bed {struct.unpack('<H', b6[6:8])[0]} °C   hotend {struct.unpack('<H', b6[10:12])[0]}-{struct.unpack('<H', b6[8:10])[0]} °C")
+print(f"nozzle min     {struct.unpack('<f', b8[12:16])[0]:.1f} mm   length {struct.unpack('<H', b14[4:6])[0]} m")
+print(f"produced       {s(B(12))}   tray uid {B(9).hex().upper()}")
+if b16[2] and b16[2] > 1: print(f"multi-colour   {b16[2]} colours, 2nd #{b16[4:8][::-1].hex().upper()}")
