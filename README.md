@@ -49,6 +49,7 @@ Gotcha: `sprintf` is not resolvable in a FAP (use `snprintf`).
 | `tools/bambu-tag` | decode a full Flipper `.nfc` dump or raw 1 KB dump |
 | `tools/bambu-ams`, `tools/bambu-ams-log` | read what is loaded in a Bambu P1S/X1C AMS over LAN MQTT (access code + serial in `~/.config/bambu/env`) |
 | `tools/bambu-inventory` | merge scans + AMS log → inventory table |
+| `tools/bambu-studio-filament` | generate a Bambu Studio *custom filament* (Filament Manager entry + preset + `.info`) for a third-party spool and install it into Studio's user profile folder (edit the host/paths at the top; Studio must be closed while files are written) |
 
 ## License
 MIT. Tag format and key derivation research © the Bambu-Research-Group contributors (see their repo for licensing).

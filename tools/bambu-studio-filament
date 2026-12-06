@@ -1,0 +1,39 @@
+#!/usr/bin/env python3
+"""bambu-studio-filament: make a Bambu Studio custom filament (Filament Manager entry = base profile + thin preset + .info) for a
+third-party spool on the P1S, stage it on GAME1 and install it if Bambu Studio is closed.   jd 2026-12-06
+  bambu-studio-filament --vendor Polymaker --line "Matte PLA" --colour "Army Red" --hex "#8E3A3A" [--type PLA] [--temp 220] [--flow 0.98]
+                        [--vol 22] [--density 1.31] [--bed 55] [--pa 0.02] [--notes "..."] [--no-install]
+Defaults = Polymaker Panchroma Matte / PolyTerra tuning. Protopasta HTPLA: --temp 206 --flow 0.98 --vol 45 --density 1.24 --bed 60."""
+import argparse, json, hashlib, time, os, subprocess, sys
+a = argparse.ArgumentParser(); add = a.add_argument
+add("--vendor", required=True); add("--line", required=True); add("--colour", required=True); add("--hex", required=True); add("--type", default="PLA")
+add("--temp", default="220"); add("--flow", default="0.98"); add("--vol", default="22"); add("--density", default="1.31"); add("--bed", default="55"); add("--pa", default="0.02")
+add("--notes", default=""); add("--no-install", action="store_true"); o = a.parse_args()
+T = os.path.expanduser("~/flipper/presets/templates/pla-p1s-base.json"); OUT = os.path.expanduser("~/flipper/presets/out"); os.makedirs(OUT, exist_ok=True)
+base = json.load(open(T)); short = f"{o.vendor} {o.line} {o.colour}"; bname = f"{short} @Bambu Lab P1S 0.4 nozzle"; pname = f"{short} @Bambu Lab P1S"
+hx = o.hex if o.hex.startswith("#") else "#" + o.hex; hx = hx.upper()
+notes = o.notes or f"{o.vendor} {o.line}, {o.colour}. Made {time.strftime('%Y-%m-%d')} by bambu-studio-filament (jumpbox) from the FAFO filament inventory."
+base.update({"name": bname, "filament_settings_id": [bname], "filament_id": "P" + hashlib.sha1(bname.encode()).hexdigest()[:7], "filament_vendor": [o.vendor], "filament_type": [o.type],
+             "default_filament_colour": [hx], "nozzle_temperature": [o.temp], "nozzle_temperature_initial_layer": [o.temp], "filament_flow_ratio": [o.flow],
+             "filament_max_volumetric_speed": [o.vol], "filament_density": [o.density], "hot_plate_temp": [o.bed], "textured_plate_temp": [o.bed],
+             "hot_plate_temp_initial_layer": [o.bed], "textured_plate_temp_initial_layer": [o.bed], "pressure_advance": [o.pa], "filament_notes": notes})
+info = f"sync_info = \nuser_id = 1890231840\nsetting_id = \nbase_id = \nupdated_time = {int(time.time())}\n"
+preset = {"default_filament_colour": [hx], "filament_density": [o.density], "filament_max_volumetric_speed": [o.vol], "nozzle_temperature": [o.temp], "nozzle_temperature_initial_layer": [o.temp],
+          "filament_flow_ratio": [o.flow], "filament_notes": notes, "filament_settings_id": [pname], "filament_vendor": [o.vendor], "from": "User",
+          "inherits": "PolyTerra PLA @BBL X1C" if o.type == "PLA" else "Generic PETG @BBL X1C", "name": pname, "version": "2.8.0.6"}
+files = {f"base/{bname}.json": json.dumps(base, indent=4), f"base/{bname}.info": info, f"{pname}.json": json.dumps(preset, indent=4)}
+os.makedirs(f"{OUT}/base", exist_ok=True)
+for rel, txt in files.items(): open(f"{OUT}/{rel}", "w").write(txt)
+print("generated:", *files, sep="\n  ")
+G = "administrator@fafolab.net@10.100.0.96"; SSH = ["sudo", "-n", "-u", "john", "ssh", G]; SCP = ["sudo", "-n", "-u", "john", "scp", "-q"]
+subprocess.run(SSH + ["New-Item -ItemType Directory -Force C:\\Users\\biggo\\Downloads\\flipper\\presets\\base | Out-Null"], check=True)
+subprocess.run(SCP + [f"{OUT}/base/{bname}.json", f"{OUT}/base/{bname}.info", f"{G}:C:/Users/biggo/Downloads/flipper/presets/base/"], check=True)
+subprocess.run(SCP + [f"{OUT}/{pname}.json", f"{G}:C:/Users/biggo/Downloads/flipper/presets/"], check=True)
+print("staged on GAME1 Downloads\\flipper\\presets")
+if o.no_install: sys.exit()
+running = subprocess.run(SSH + ["(Get-Process bambu-studio,BambuStudio -ErrorAction SilentlyContinue | Measure-Object).Count"], capture_output=True, text=True).stdout.strip()
+if running != "0": sys.exit(f"Bambu Studio is OPEN on GAME1 ({running} procs) — not installing (it would overwrite). Close it and rerun with the same args.")
+D = "C:/Users/biggo/AppData/Roaming/BambuStudio/user/1890231840/filament"
+subprocess.run(SCP + [f"{OUT}/base/{bname}.json", f"{OUT}/base/{bname}.info", f"{G}:{D}/base/"], check=True)
+subprocess.run(SCP + [f"{OUT}/{pname}.json", f"{G}:{D}/"], check=True)
+print(f"INSTALLED into Bambu Studio (P1S): '{short}' — appears in the Filament Manager + preset list on next launch")
